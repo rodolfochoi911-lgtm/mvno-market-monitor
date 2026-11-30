@@ -57,6 +57,7 @@ BRAND_ALIASES = {
     '모나모바일': ['모나', '모나모바일'],
     '조이텔': ['조이텔'],
     '알닷': ['알닷'],
+    '쉐이크모바일': ['쉐이크모바일', '쉐이크 모바일', '쉐모', '쉐이크', '쉐이크딜', '쉐이크폰', 'shakemobile', 'shake mobile'],
 }
 ALIAS_TO_BRAND = {
     alias.lower(): brand for brand, aliases in BRAND_ALIASES.items() for alias in aliases
