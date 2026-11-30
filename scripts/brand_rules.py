@@ -28,6 +28,7 @@ BRANDS = {
         '모나모바일': ['모나', '모나모바일'],
 '조이텔': ['조이텔'],
 '알닷': ['알닷'],
+    '쉐이크모바일': ['쉐이크모바일', '쉐이크 모바일', '쉐모', '쉐이크', '쉐이크딜', '쉐이크폰', 'shakemobile', 'shake mobile'],
 }
 
 # Ambiguous everyday words require an explicit brand name.
