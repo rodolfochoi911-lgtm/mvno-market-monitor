@@ -100,7 +100,8 @@ def parse_list(html):
         raise RuntimeError('목록 정렬/중복 이상')
     if ids != sorted(ids, reverse=True):
         # Normalize only a complete single page; run() stops at the first checkpoint hit.
-        pager = soup.select('div.bottom_paging_box')
+        pager = [box for box in soup.select('div.bottom_paging_box')
+                 if box.get_text(strip=True) or box.select_one('em, a, button')]
         current_pages = pager[0].select('em') if len(pager) == 1 else []
         hidden_values = {
             name: [node.get('value') for node in soup.select(f'input[type="hidden"][name="{name}"]')]
