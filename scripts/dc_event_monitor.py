@@ -96,8 +96,23 @@ def parse_list(html):
     if not posts and not table.select_one('.no_data'):
         raise RuntimeError('행사 목록을 확인할 수 없습니다.')
     ids = [int(p['id']) for p in posts]
-    if ids != sorted(ids, reverse=True) or len(ids) != len(set(ids)):
+    if len(ids) != len(set(ids)):
         raise RuntimeError('목록 정렬/중복 이상')
+    if ids != sorted(ids, reverse=True):
+        # Normalize only a complete single page; run() stops at the first checkpoint hit.
+        pager = [box for box in soup.select('div.bottom_paging_box')
+                 if box.get_text(strip=True) or box.select_one('em, a, button')]
+        current_pages = pager[0].select('em') if len(pager) == 1 else []
+        hidden_values = {
+            name: [node.get('value') for node in soup.select(f'input[type="hidden"][name="{name}"]')]
+            for name in ('page', 'search_head', 'sort_type')
+        }
+        if (hidden_values != {'page': ['1'], 'search_head': ['120'], 'sort_type': ['N']}
+                or len(current_pages) != 1 or current_pages[0].get_text(strip=True) != '1'
+                or pager[0].select('a, button')
+                or pager[0].get_text(strip=True) != '1'):
+            raise RuntimeError('목록 정렬/중복 이상')
+        posts.sort(key=lambda post: int(post['id']), reverse=True)
     return posts
 
 
