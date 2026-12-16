@@ -1,0 +1,18 @@
+name: Diagnose Ppomppu listing
+on:
+  push:
+    branches: [fix/ppomppu-listing-20261216]
+permissions:
+  contents: read
+jobs:
+  listing:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 6
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.9'
+      - run: pip install pandas beautifulsoup4 requests pytz selenium webdriver-manager
+      - name: Compare direct and browser listing responses
+        run: python -m scripts.ppomppu_probe
