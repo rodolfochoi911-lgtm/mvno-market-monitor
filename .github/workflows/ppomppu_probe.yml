@@ -1,22 +1,18 @@
-name: Verify GitHub-hosted forum access
+name: Verify ordinary Chrome on GitHub Actions
 on:
   push:
     branches: [fix/ppomppu-listing-20261216]
 permissions:
   contents: read
 jobs:
-  listing:
-    strategy:
-      fail-fast: false
-      matrix:
-        runner: [ubuntu-slim, ubuntu-24.04-arm, windows-2025, macos-15]
-    runs-on: ${{ matrix.runner }}
-    timeout-minutes: 6
+  headed:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
-      - run: pip install requests beautifulsoup4
-      - name: Check public PC and mobile article lists
-        run: python scripts/ppomppu_probe.py
+      - run: pip install selenium webdriver-manager beautifulsoup4
+      - name: Read public forum in Chrome with a display
+        run: xvfb-run -a python scripts/ppomppu_probe.py
