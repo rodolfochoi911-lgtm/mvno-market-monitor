@@ -17,7 +17,10 @@ def validate(snapshot):
     if not isinstance(posts, list) or not posts or not isinstance(pages, list) or len(pages) < 2:
         raise ValueError('Missing posts or listing coverage')
     newest, oldest = [], []
-    for i, page in enumerate(pages, 1):
+    first_page = pages[0]['page']
+    if type(first_page) is not int or first_page < 1:
+        raise ValueError('Invalid starting page')
+    for i, page in enumerate(pages, first_page):
         if type(page['page']) is not int or page['page'] != i or type(page['rows']) is not int or page['rows'] < 1:
             raise ValueError('Listing pages must be consecutive and non-empty')
         n = datetime.date.fromisoformat(page['newest'])
@@ -28,6 +31,8 @@ def validate(snapshot):
         oldest.append(o)
     if newest[0] < date or newest[-1] >= date or sum(p['rows'] for p in pages) < len(posts):
         raise ValueError('Snapshot does not cover the full target day')
+    if first_page > 1 and oldest[0] <= date:
+        raise ValueError('A historical snapshot must start with an entirely newer page')
     records, details = [], {}
     seen_ids = set()
     for item in posts:

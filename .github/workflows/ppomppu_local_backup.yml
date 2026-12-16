@@ -75,6 +75,22 @@ jobs:
           pip install pandas beautifulsoup4 requests pytz selenium webdriver-manager openpyxl
           python scripts/merge_local_ppomppu.py --merge "$SNAPSHOT"
           python scripts/convert_to_xlsx.py data/dashboard_history.json data/dashboard_history.xlsx
+          python - <<'PY'
+          import json, os
+          from pathlib import Path
+          from openpyxl import load_workbook
+          snapshot = json.loads(Path(os.environ['SNAPSHOT']).read_text(encoding='utf-8'))
+          date = snapshot['date']
+          records = json.loads(Path(f'data/monitoring/data_{date}.json').read_text(encoding='utf-8'))
+          pp = sum(record['source'] == 'ppomppu' for record in records)
+          dc = sum(record['source'] == 'dc' for record in records)
+          rows = list(load_workbook('data/dashboard_history.xlsx', read_only=True)['Volume'].values)
+          columns = rows[0]
+          row, = (dict(zip(columns, values)) for values in rows[1:] if values[columns.index('date')] == date)
+          if (pp, dc, pp + dc) != (row['ppomppu'], row['dc'], row['total']) or pp != len(snapshot['posts']):
+              raise RuntimeError('Workbook and source counts differ')
+          print(f'Verified JSON and Excel for {date}: ppomppu={pp}, dc={dc}, total={pp + dc}')
+          PY
       - uses: actions/upload-artifact@v4
         if: steps.intake.outputs.path != ''
         with:
