@@ -1,34 +1,23 @@
-from urllib.parse import urlsplit
-
-from bs4 import BeautifulSoup
+from concurrent.futures import ThreadPoolExecutor
 import requests
+from bs4 import BeautifulSoup
+from scripts.monitor_crawler import PPOMPPU_HEADERS, _list_rows
 
-from scripts import monitor_crawler as crawler
-
-URL = 'https://www.ppomppu.co.kr/zboard/zboard.php?id=phone&page=1'
-
-
-def inspect(method, html):
-    soup = BeautifulSoup(html, 'html.parser')
-    text = soup.get_text(' ', strip=True).lower()
-    markers = [key for key in ('forbidden', 'access denied', 'captcha', 'just a moment',
-                               'cloudflare', '차단', '휴대폰포럼') if key in text]
-    print(method, 'chars', len(html), 'tables', len(soup.find_all('table')),
-          'post_links', len(soup.select('a[href*="view.php?id=phone"]')),
-          'listing', bool(soup.select_one('#revolution_main_table')), 'markers', markers,
-          flush=True)
-    print(method, 'parsed_rows', len(crawler._list_rows(html, 'ppomppu')), flush=True)
+BASE = 'https://www.ppomppu.co.kr'
 
 
-response = requests.get(URL, headers=crawler.PPOMPPU_HEADERS, timeout=20)
-print('requests', response.status_code, urlsplit(response.url).hostname,
-      urlsplit(response.url).path, response.headers.get('Content-Type'), flush=True)
-inspect('requests', response.text)
-driver = crawler.get_driver()
-try:
-    driver.get(URL)
-    print('chrome', urlsplit(driver.current_url).hostname, urlsplit(driver.current_url).path,
-          flush=True)
-    inspect('chrome', driver.page_source)
-finally:
-    driver.quit()
+def check(path):
+    try:
+        r = requests.get(BASE + path, headers=PPOMPPU_HEADERS, timeout=18)
+        soup = BeautifulSoup(r.content, 'html.parser')
+        print(path, 'status', r.status_code, 'bytes', len(r.content), 'mime',
+              r.headers.get('Content-Type'), 'content-length', r.headers.get('Content-Length'),
+              'items', len(soup.find_all('item')), 'rows', len(_list_rows(r.text, 'ppomppu')),
+              flush=True)
+    except Exception as error:
+        print(path, type(error).__name__, str(error), flush=True)
+
+
+with ThreadPoolExecutor(max_workers=4) as pool:
+    list(pool.map(check, ['/zboard/zboard.php?id=phone', '/zboard/zboard.php?id=phone&page=1',
+                          '/zboard/zboard.php?id=phone&page=2', '/rss.php?id=phone']))
