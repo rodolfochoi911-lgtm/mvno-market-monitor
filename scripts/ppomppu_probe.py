@@ -1,43 +1,42 @@
-from concurrent.futures import ThreadPoolExecutor
-import json
-import re
-import time
-from urllib.error import HTTPError
+"""Read-only connectivity test for Ppomppu's public phone-forum RSS."""
+from datetime import timedelta, timezone
+from email.utils import parsedate_to_datetime
+from urllib.error import HTTPError, URLError
 from urllib.request import Request, urlopen
+from xml.etree import ElementTree
 
-BASE = 'https://api.globalping.io/v1/measurements'
-HEADERS = {'Content-Type': 'application/json', 'User-Agent': 'MVNO Monitor connectivity diagnostic'}
+URL = "https://www.ppomppu.co.kr/rss.php?id=phone"
+KST = timezone(timedelta(hours=9))
 
+try:
+    with urlopen(Request(URL, headers={"Accept": "application/rss+xml, application/xml"}), timeout=15) as res:
+        body = res.read(512 * 1024 + 1)
+        print(f"RSS HTTP {res.status}; bytes={len(body)}; type={res.headers.get_content_type()}; final={res.geturl()}", flush=True)
+except HTTPError as exc:
+    raise SystemExit(f"RSS HTTP {exc.code}") from None
+except (URLError, TimeoutError) as exc:
+    raise SystemExit(f"RSS request failed: {exc}") from None
 
-def check(page):
-    payload = {'type': 'http', 'target': 'www.ppomppu.co.kr',
-               'locations': [{'city': 'Seoul'}], 'limit': 8,
-               'measurementOptions': {'protocol': 'HTTPS', 'request': {
-                   'method': 'GET', 'path': '/zboard/zboard.php',
-                   'query': f'id=phone&page={page}'}}}
-    try:
-        with urlopen(Request(BASE, json.dumps(payload).encode(), HEADERS), timeout=12) as res:
-            measurement_id = json.load(res)['id']
-    except HTTPError as err:
-        print('TEST ERROR', page, err.code, err.read().decode(), flush=True)
-        return
-    print('MEASUREMENT', page, measurement_id, flush=True)
-    for _ in range(14):
-        time.sleep(1)
-        with urlopen(Request(f'{BASE}/{measurement_id}', headers=HEADERS), timeout=10) as res:
-            result = json.load(res)
-        if result['status'] != 'in-progress':
-            break
-    for node in result['results']:
-        probe = node['probe']
-        row = node['result']
-        body = row.get('rawBody') or ''
-        title = re.search(r'<title[^>]*>([^<]+)', body, re.I)
-        print('SEOUL', page, probe['network'], probe.get('asn'), row.get('statusCode'),
-              len(body), bool(re.search(r'phone|ppomppu', title[1], re.I)) if title else False,
-              'forum-marker', bool(re.search(r'bid_phone|revolution_main_table|id=phone', body, re.I)),
-              'bounded', row.get('truncated'), flush=True)
+if len(body) > 512 * 1024:
+    raise SystemExit("Unexpected RSS response size")
 
+try:
+    root = ElementTree.fromstring(body)
+except ElementTree.ParseError:
+    raise SystemExit("Response was not valid XML") from None
 
-with ThreadPoolExecutor(max_workers=2) as pool:
-    list(pool.map(check, (1, 2)))
+channel = root.find("channel")
+if root.tag != "rss" or channel is None or "id=phone" not in channel.findtext("link", ""):
+    raise SystemExit("Response was not the phone-forum RSS feed")
+
+items = channel.findall("item")
+if not items:
+    raise SystemExit("No RSS items received")
+
+dates = []
+for item in items:
+    if not all((item.findtext(field) or "").strip() for field in ("title", "link", "pubDate")):
+        raise SystemExit("RSS item missing title, link, or date")
+    dates.append(parsedate_to_datetime(item.findtext("pubDate")).astimezone(KST))
+
+print(f"RSS items={len(items)}; oldest KST={min(dates).isoformat()}; newest KST={max(dates).isoformat()}", flush=True)
