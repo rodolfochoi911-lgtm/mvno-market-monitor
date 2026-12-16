@@ -1,107 +1,46 @@
 name: Market Monitor (Daily)
 on:
-  schedule:
-     # Legacy fallback only. Disable after external scheduler cutover.
-     - cron: '45 18 * * *'
-  # 수동 실행 버튼 (이 줄이 schedule과 같은 라인에 있어야 합니다!)
   workflow_dispatch:
     inputs:
-      scheduled_at:
-        description: 'Original scheduled time in ISO 8601 UTC (external scheduler)'
+      ppomppu_snapshot:
+        description: 'Verified public Ppomppu snapshot for 2026-12-15'
         type: string
-        required: false
-      schedule_source:
-        description: 'Scheduler name for timing diagnostics'
-        type: string
-        required: false
-      target_date:
-        description: '수집할 날짜 (YYYY-MM-DD)'
-        required: false
-        default: ''
-      test_mode:   # <--- 여기부터 추가하세요
-              description: '테스트 모드 (슬랙 발송 X)'
-              type: boolean
-              required: false
-              default: false
+        required: true
+      publish:
+        description: 'Save verified data and regenerate workbook (no notifications)'
+        type: boolean
+        required: true
+        default: false
 concurrency:
   group: monitoring-data
   cancel-in-progress: false
-
 permissions:
   contents: write
-
 jobs:
-  run-monitor:
-    if: ${{ github.event_name != 'schedule' || vars.EXTERNAL_SCHEDULER_ENABLED != 'true' }}
-    runs-on: ${{ vars.MARKET_MONITOR_RUNNER_LABEL || 'ubuntu-24.04' }}
-    timeout-minutes: 45
+  backfill:
+    if: github.ref == 'refs/heads/repair/market-backfill-20261215'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
     steps:
-      - name: Checkout repository
-        uses: actions/checkout@v4  # <--- v3에서 v4로 업데이트 (경고 해결)
-      - name: Set up Python
-        uses: actions/setup-python@v5  # <--- v4에서 v5로 업데이트 (경고 해결)
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
         with:
           python-version: '3.9'
-      - name: Install dependencies
-        run: |
-          pip install -r requirements.txt
-      - name: 예정 및 실제 실행 시각 기록
+      - run: pip install pandas beautifulsoup4 requests pytz selenium webdriver-manager openpyxl
+      - name: Collect DC, validate browser snapshot and build daily data
         env:
-          SCHEDULE_CRON: ${{ github.event.schedule }}
-          SCHEDULED_AT: ${{ inputs.scheduled_at }}
-          SCHEDULE_SOURCE: ${{ inputs.schedule_source }}
-        run: python scripts/run_timing.py
-      - name: Run Crawler
-        env:
-          COPILOT_WEBHOOK_URL: ${{ secrets.COPILOT_WEBHOOK_URL }}  # <--- SLACK/TEAMS에서 COPILOT으로 변경!
-          TARGET_DATE: ${{ github.event.inputs.target_date }}
-          TEST_MODE: ${{ github.event.inputs.test_mode }}  # <--- 이 줄 추가!
-        # 파이썬 스크립트에 날짜 인자 전달
+          PPOMPPU_SNAPSHOT: ${{ inputs.ppomppu_snapshot }}
         run: |
-          python scripts/monitor_crawler.py "$TARGET_DATE"
-      # 아래 단계들은 test_mode=true 수동 실행 시에는 건너뛴다.
-      # (테스트 실행이 데이터 커밋/xlsx 갱신/메일 발송 같은 부작용을 일으키지 않도록)
-      - name: Commit and Push results
-        if: ${{ github.event.inputs.test_mode != 'true' }}
+          cp scripts/recover_market_day.py "$RUNNER_TEMP/recover_market_day.py"
+          git fetch origin main
+          git switch --detach origin/main
+          PYTHONPATH="$PWD" python "$RUNNER_TEMP/recover_market_day.py" 2026-12-15
+          python scripts/convert_to_xlsx.py data/dashboard_history.json data/dashboard_history.xlsx
+      - name: Publish date and workbook together
+        if: inputs.publish
         run: |
-          git config --global user.name "GitHub Action"
-          git config --global user.email "action@github.com"
-          git add data/
-          git commit -m "Update market data: ${{ github.event.inputs.target_date }}" || echo "No changes to commit"
-          git pull --rebase origin main
-          git push
-      - name: Install xlsx conversion dependencies
-        if: ${{ github.event.inputs.test_mode != 'true' }}
-        run: pip install pandas openpyxl
-      - name: JSON → xlsx 변환
-        if: ${{ github.event.inputs.test_mode != 'true' }}
-        run: python scripts/convert_to_xlsx.py data/dashboard_history.json data/dashboard_history.xlsx
-      - name: Commit and push xlsx
-        if: ${{ github.event.inputs.test_mode != 'true' }}
-        run: |
-          git add data/dashboard_history.xlsx
-          git commit -m "chore: dashboard_history.xlsx 자동 갱신" || echo "No changes to commit"
-          git pull --rebase origin main
-          git push
-      - name: 변환 완료 메일 발송 (xlsx 첨부)
-        if: ${{ github.event.inputs.test_mode != 'true' }}
-        uses: dawidd6/action-send-mail@v3
-        with:
-          server_address: smtp.gmail.com
-          server_port: 465
-          username: ${{ secrets.MAIL_USERNAME }}
-          password: ${{ secrets.MAIL_APP_PASSWORD }}
-          subject: "[알림] MVNO 모니터링 데이터 업데이트됨 (${{ github.event.inputs.target_date }})"
-          to: jiwonchoi@sk.com
-          from: MVNO Market Monitor <rodolfochoi911@gmail.com>
-          body: |
-            dashboard_history.json이 갱신되어 xlsx로 변환 후 첨부합니다.
-
-            커밋: ${{ github.sha }}
-            확인: ${{ github.server_url }}/${{ github.repository }}/commit/${{ github.sha }}
-
-            기존 시트는 그대로 유지되며 source 구분 시트 3개가 추가됩니다.
-            추가 시트: Brand_SOV_Source_Long / Keywords_Source_Raw / Keywords_Source_Normalized
-          attachments: data/dashboard_history.xlsx
-
-
+          git config user.name 'GitHub Action'
+          git config user.email 'action@github.com'
+          git add data/dashboard_history.json data/dashboard_history.xlsx data/monitoring/data_2026-12-15.json
+          git commit -m 'Backfill verified community monitoring for 2026-12-15'
+          git push origin HEAD:refs/heads/main
