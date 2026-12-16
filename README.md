@@ -24,3 +24,9 @@ https://docs.github.com/en/actions/how-tos/troubleshoot-workflows
 회귀 테스트는 외부 크롤링/알림 없이 `python -m unittest discover -s tests -v`로 실행합니다.
 
 브랜드 언급은 제목 기준이며 가입자 시장 점유율이 아닙니다. 모호한 별칭은 보수적으로 판정합니다. `TEST_MODE=true`는 알림과 데이터 파일 저장을 모두 생략합니다. 과거 날짜는 최대 300페이지까지 탐색하며 `MAX_PAGES`로 조정할 수 있습니다. 기존 이력은 새 규칙으로 소급 수정하지 않습니다.
+
+뽐뿌가 GitHub 기본 실행기에 빈 응답을 반환하는 경우 일시적 장애에 대비해 목록 요청을 최대
+세 번 시도합니다. 목록을 계속 읽을 수 없으면 해당 날짜의 수집을 실패로 기록합니다.
+뽐뿌의 수집 접근이 허용된 별도 Linux 실행기가 준비되어 있다면 리포지토리 Actions 변수
+`MARKET_MONITOR_RUNNER_LABEL`에 전용 실행기 라벨을 설정할 수 있습니다. 변수 미설정 시
+`ubuntu-24.04`를 사용합니다. 실행기 전환 뒤 `test_mode=true`로 누락 날짜를 검증합니다.

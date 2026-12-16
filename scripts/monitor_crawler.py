@@ -86,11 +86,24 @@ def _get_html(url):
         try:
             response = requests.get(url, headers=PPOMPPU_HEADERS, timeout=15)
             response.raise_for_status()
-            return response.text
-        except requests.RequestException:
+        except requests.HTTPError as error:
+            status = error.response.status_code
+            if status < 500 or attempt == 2:
+                raise
+            reason = f'HTTP {status}'
+        except requests.RequestException as error:
             if attempt == 2:
                 raise
-            time.sleep(2 ** attempt)
+            reason = type(error).__name__
+        else:
+            html = response.text
+            if html.strip():
+                return html
+            reason = f'HTTP {response.status_code}, empty body'
+            if attempt == 2:
+                raise RuntimeError(f'Ppomppu listing {url}: {reason} after 3 attempts.')
+        print(f'Ppomppu listing {url}: {reason}. Retrying ({attempt + 1}/2).', flush=True)
+        time.sleep(2 ** attempt)
 
 
 def _list_rows(html, source):
@@ -152,7 +165,10 @@ def _collect_posts(driver, source):
     for page in range(1, MAX_PAGES + 1):
         url = base.format(page)
         if source == 'ppomppu':
-            rows = _list_rows(_get_html(url), source)
+            try:
+                rows = _list_rows(_get_html(url), source)
+            except requests.RequestException as error:
+                raise RuntimeError(f'Ppomppu listing p{page}: {error}') from error
         else:
             driver.get(url)
             time.sleep(1.5)
@@ -496,4 +512,3 @@ if __name__ == "__main__":
         raise RuntimeError("시장 조사 실패: 정상 데이터 갱신을 중단합니다.") from e
     finally:
         driver.quit()
-

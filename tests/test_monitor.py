@@ -57,6 +57,33 @@ class MarketRegressionTests(unittest.TestCase):
             with self.assertRaises(RuntimeError):
                 crawler.get_ppomppu_posts(None)
 
+    def test_ppomppu_retries_empty_http_success_then_parses_listing(self):
+        empty = Mock(status_code=200, text='')
+        target = Mock(status_code=200, text=page('26.09.07', 1))
+        older = Mock(status_code=200, text=page('26.09.06', 2))
+        with patch.object(crawler, 'TARGET_DATE', '2026-09-07'), \
+                patch.object(crawler.requests, 'get', side_effect=[empty, target, older]) as get, \
+                patch.object(crawler.time, 'sleep') as sleep:
+            self.assertEqual(1, len(crawler.get_ppomppu_posts(None)))
+        self.assertEqual(get.call_args_list[0], get.call_args_list[1])
+        sleep.assert_any_call(1)
+
+    def test_ppomppu_reports_persistent_empty_http_success(self):
+        empty = Mock(status_code=200, text=' ')
+        with patch.object(crawler.requests, 'get', return_value=empty) as get, \
+                patch.object(crawler.time, 'sleep'), \
+                self.assertRaisesRegex(RuntimeError, 'HTTP 200, empty body after 3 attempts'):
+            crawler.get_ppomppu_posts(None)
+        self.assertEqual(3, get.call_count)
+
+    def test_ppomppu_does_not_retry_forbidden(self):
+        response = crawler.requests.Response()
+        response.status_code = 403
+        with patch.object(crawler.requests, 'get', return_value=response) as get, \
+                self.assertRaisesRegex(RuntimeError, 'Ppomppu listing p1: 403'):
+            crawler.get_ppomppu_posts(None)
+        get.assert_called_once()
+
     def test_page_limit_is_failure(self):
         with patch.object(crawler, 'TARGET_DATE', '2026-09-07'), patch.object(crawler, 'MAX_PAGES', 1), patch.object(crawler, '_get_html', return_value=page('26.09.08', 1)), patch.object(crawler.time, 'sleep'):
             with self.assertRaises(RuntimeError):
