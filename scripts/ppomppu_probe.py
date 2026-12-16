@@ -1,23 +1,22 @@
-from concurrent.futures import ThreadPoolExecutor
+import re
 import requests
 from bs4 import BeautifulSoup
-from scripts.monitor_crawler import PPOMPPU_HEADERS, _list_rows
 
-BASE = 'https://www.ppomppu.co.kr'
-
-
-def check(path):
-    try:
-        r = requests.get(BASE + path, headers=PPOMPPU_HEADERS, timeout=18)
-        soup = BeautifulSoup(r.content, 'html.parser')
-        print(path, 'status', r.status_code, 'bytes', len(r.content), 'mime',
-              r.headers.get('Content-Type'), 'content-length', r.headers.get('Content-Length'),
-              'items', len(soup.find_all('item')), 'rows', len(_list_rows(r.text, 'ppomppu')),
-              flush=True)
-    except Exception as error:
-        print(path, type(error).__name__, str(error), flush=True)
-
-
-with ThreadPoolExecutor(max_workers=4) as pool:
-    list(pool.map(check, ['/zboard/zboard.php?id=phone', '/zboard/zboard.php?id=phone&page=1',
-                          '/zboard/zboard.php?id=phone&page=2', '/rss.php?id=phone']))
+base = 'https://m.ppomppu.co.kr/new/'
+with requests.Session() as session:
+    for page in (1, 2):
+        url = f'{base}bbs_list.php?id=phone&page={page}'
+        response = session.get(url, timeout=16)
+        print('MOBILE', page, response.status_code, len(response.content), response.url, flush=True)
+        soup = BeautifulSoup(response.content, 'html.parser')
+        links = soup.select('a[href*="bbs_view.php"][href*="id=phone"]')
+        print('LINKS', len(links), flush=True)
+        for link in links[:3]:
+            print('STRUCTURE', link.get('href'), [(tag.name, tag.get('class')) for tag in [link, *list(link.parents)[:4]]],
+                  [(tag.name, tag.get('class'), bool(re.search(r'\\d\\d[-:]\\d\\d', tag.get_text()))) for tag in link.find_all(limit=15)], flush=True)
+        if page == 1 and links:
+            from urllib.parse import urljoin
+            detail = session.get(urljoin(url, links[0]['href']), timeout=16)
+            print('DETAIL', detail.status_code, len(detail.content), detail.url, flush=True)
+            root = BeautifulSoup(detail.content, 'html.parser')
+            print('DETAIL TAGS', [(tag.name, tag.get('id'), tag.get('class')) for tag in root.select('[id*="memo"],[id*="content"],[class*="memo"],[class*="comment"],[class*="view-content"]')[:28]], flush=True)
