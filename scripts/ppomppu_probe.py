@@ -1,46 +1,44 @@
-"""Read-only check of Ppomppu's officially documented recent-posts index."""
+"""One GET to Ppomppu's public keyword search for a known forum title."""
 from html.parser import HTMLParser
 from urllib.error import HTTPError, URLError
-from urllib.parse import parse_qs, urlparse
+from urllib.parse import urlencode, urlparse, parse_qs
 from urllib.request import urlopen
 
-URL = "https://www.ppomppu.co.kr/all_bbs.php"
+EXPECTED = "3941003"
+params = {"bbs_cate": "2", "bbs_id": "", "keyword": "E심전문가",
+          "order_type": "date", "page_no": "1", "page_size": "20",
+          "search_type": "sub_memo"}
+url = "https://www.ppomppu.co.kr/search_bbs.php?" + urlencode(params)
 
-class Index(HTMLParser):
-    def __init__(self):
-        super().__init__()
-        self.phone = set()
-        self.posts = set()
-        self.pages = set()
-
+class SearchPage(HTMLParser):
+    matches = set()
+    field_names = set()
     def handle_starttag(self, tag, attrs):
-        if tag != "a":
-            return
-        u = urlparse(dict(attrs).get("href", ""))
-        q = parse_qs(u.query)
-        if u.path.endswith("/view.php") and "id" in q and "no" in q:
-            key = (q["id"][0], q["no"][0])
-            self.posts.add(key)
-            if key[0] == "phone":
-                self.phone.add(key[1])
-        if u.path.endswith("all_bbs.php") and "page" in q:
-            self.pages.add(q["page"][0])
+        values = dict(attrs)
+        if tag in ("input", "select") and values.get("name"):
+            self.field_names.add(values["name"])
+        if tag == "a":
+            u = urlparse(values.get("href") or "")
+            q = parse_qs(u.query)
+            if u.path.endswith("/view.php") and q.get("id") == ["phone"]:
+                self.matches.update(q.get("no", []))
 
 try:
-    with urlopen(URL, timeout=14) as res:
-        data = res.read(2_000_001)
-        charset = res.headers.get_content_charset() or "utf-8"
-        print(f"RECENT index status={res.status} bytes={len(data)} charset={charset}", flush=True)
+    with urlopen(url, timeout=14) as res:
+        raw = res.read(1_000_001)
+        codec = res.headers.get_content_charset() or "utf-8"
+        print(f"SEARCH HTTP {res.status}; bytes={len(raw)}", flush=True)
 except HTTPError as exc:
-    raise SystemExit(f"RECENT index HTTP {exc.code}") from None
+    raise SystemExit(f"SEARCH HTTP {exc.code}") from None
 except (URLError, TimeoutError) as exc:
-    raise SystemExit(f"RECENT index failed: {exc}") from None
+    raise SystemExit(f"SEARCH request failed: {exc}") from None
 
-if not data or len(data) > 2_000_000:
-    raise SystemExit("RECENT index empty or exceeds diagnostic limit")
+if not raw or len(raw) > 1_000_000:
+    raise SystemExit("SEARCH response empty or larger than diagnostic limit")
 
-p = Index()
-p.feed(data.decode(charset, errors="replace"))
-print(f"RECENT index posts={len(p.posts)} phone_posts={len(p.phone)} page_links={sorted(p.pages)}", flush=True)
-if not p.posts:
-    raise SystemExit("No forum post links parsed")
+parser = SearchPage()
+parser.feed(raw.decode(codec, errors="replace"))
+print(f"SEARCH phone_post_links={len(parser.matches)} known_post_found={EXPECTED in parser.matches}", flush=True)
+print("SEARCH date fields:", sorted(n for n in parser.field_names if any(key in n.lower() for key in ("date", "start", "end", "period"))), flush=True)
+if EXPECTED not in parser.matches:
+    raise SystemExit("Known recent forum post not found")
