@@ -1,4 +1,4 @@
-name: Diagnose Ppomppu listing
+name: Verify GitHub-hosted forum access
 on:
   push:
     branches: [fix/ppomppu-listing-20261216]
@@ -6,13 +6,17 @@ permissions:
   contents: read
 jobs:
   listing:
-    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [ubuntu-slim, ubuntu-24.04-arm, windows-2025, macos-15]
+    runs-on: ${{ matrix.runner }}
     timeout-minutes: 6
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
-          python-version: '3.9'
-      - run: pip install pandas beautifulsoup4 requests pytz selenium webdriver-manager
-      - name: Compare direct and browser listing responses
-        run: python -m scripts.ppomppu_probe
+          python-version: '3.12'
+      - run: pip install requests beautifulsoup4
+      - name: Check public PC and mobile article lists
+        run: python scripts/ppomppu_probe.py

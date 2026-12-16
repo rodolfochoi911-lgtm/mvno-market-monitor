@@ -1,22 +1,20 @@
-import re
-import requests
 from bs4 import BeautifulSoup
+import requests
 
-base = 'https://m.ppomppu.co.kr/new/'
-with requests.Session() as session:
-    for page in (1, 2):
-        url = f'{base}bbs_list.php?id=phone&page={page}'
-        response = session.get(url, timeout=16)
-        print('MOBILE', page, response.status_code, len(response.content), response.url, flush=True)
+sources = [
+    ('desktop', 'https://www.ppomppu.co.kr/zboard/zboard.php?id=phone&page=1',
+     '#revolution_main_table tr.baseList a.baseList-title'),
+    ('mobile', 'https://m.ppomppu.co.kr/new/bbs_list.php?id=phone&page=1',
+     '.bbsList .hybrid-skin-li a[href*="bbs_view.php"][href*="id=phone"]'),
+]
+for name, url, selector in sources:
+    try:
+        response = requests.get(url, timeout=18, headers={
+            'Accept': 'text/html,application/xhtml+xml',
+            'Accept-Language': 'ko-KR,ko;q=0.9,en;q=0.7',
+        })
         soup = BeautifulSoup(response.content, 'html.parser')
-        links = soup.select('a[href*="bbs_view.php"][href*="id=phone"]')
-        print('LINKS', len(links), flush=True)
-        for link in links[:3]:
-            print('STRUCTURE', link.get('href'), [(tag.name, tag.get('class')) for tag in [link, *list(link.parents)[:4]]],
-                  [(tag.name, tag.get('class'), bool(re.search(r'\\d\\d[-:]\\d\\d', tag.get_text()))) for tag in link.find_all(limit=15)], flush=True)
-        if page == 1 and links:
-            from urllib.parse import urljoin
-            detail = session.get(urljoin(url, links[0]['href']), timeout=16)
-            print('DETAIL', detail.status_code, len(detail.content), detail.url, flush=True)
-            root = BeautifulSoup(detail.content, 'html.parser')
-            print('DETAIL TAGS', [(tag.name, tag.get('id'), tag.get('class')) for tag in root.select('[id*="memo"],[id*="content"],[class*="memo"],[class*="comment"],[class*="view-content"]')[:28]], flush=True)
+        print('SOURCE', name, 'HTTP', response.status_code, 'BYTES', len(response.content),
+              'POSTS', len(soup.select(selector)), flush=True)
+    except requests.RequestException as error:
+        print('SOURCE', name, type(error).__name__, flush=True)
