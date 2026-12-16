@@ -1,31 +1,32 @@
-from bs4 import BeautifulSoup
-from selenium import webdriver
-from selenium.common.exceptions import WebDriverException
-from selenium.webdriver.chrome.options import Options
-from selenium.webdriver.chrome.service import Service
-from webdriver_manager.chrome import ChromeDriverManager
+from concurrent.futures import ThreadPoolExecutor
+from urllib.parse import urljoin
 
-options = Options()
-options.add_argument('--no-sandbox')
-options.add_argument('--disable-dev-shm-usage')
-options.add_argument('--lang=ko-KR')
-service = Service(ChromeDriverManager().install())
-driver = webdriver.Chrome(service=service, options=options)
-driver.set_page_load_timeout(25)
-try:
-    for name, url, selector in [
-        ('desktop', 'https://www.ppomppu.co.kr/zboard/zboard.php?id=phone&page=1',
-         '#revolution_main_table tr.baseList a.baseList-title'),
-        ('mobile', 'https://m.ppomppu.co.kr/new/bbs_list.php?id=phone&page=1',
-         '.bbsList .hybrid-skin-li a[href*="bbs_view.php"][href*="id=phone"]'),
-    ]:
-        try:
-            driver.get(url)
-            soup = BeautifulSoup(driver.page_source, 'html.parser')
-            print('HEADED', name, 'POSTS', len(soup.select(selector)), 'PAGE-LENGTH',
-                  len(driver.page_source), 'TITLE', driver.title, 'FORBIDDEN',
-                  'forbidden' in soup.get_text(strip=True).lower(), flush=True)
-        except WebDriverException as error:
-            print('HEADED', name, error.__class__.__name__, flush=True)
-finally:
-    driver.quit()
+import requests
+from bs4 import BeautifulSoup
+
+
+def read(url):
+    try:
+        response = requests.get(url, timeout=12)
+        doc = BeautifulSoup(response.content, 'html.parser')
+        rows = doc.select('#revolution_main_table tr.baseList a.baseList-title')
+        print('PUBLIC', url, response.status_code, len(response.content), len(rows),
+              response.url, flush=True)
+        if rows:
+            return urljoin(response.url, rows[0]['href'])
+    except requests.RequestException as error:
+        print('PUBLIC', url, type(error).__name__, str(error), flush=True)
+
+
+urls = [
+    'https://smtp1.ppomppu.co.kr/zboard/zboard.php?id=phone',
+    'https://smtp1.ppomppu.co.kr/zboard/zboard.php?id=phone&page=2',
+    'https://www.ppomppu.co.kr/zboard/zboard.php?id=phone&page=2&divpage=712',
+]
+with ThreadPoolExecutor(max_workers=3) as executor:
+    details = list(executor.map(read, urls))
+if details[0]:
+    result = requests.get(details[0], timeout=12)
+    doc = BeautifulSoup(result.content, 'html.parser')
+    print('DETAIL', result.status_code, len(result.content),
+          bool(doc.select_one('.JS_ContentMain,td.board-contents,td.han')), result.url, flush=True)
