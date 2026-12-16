@@ -1,0 +1,86 @@
+name: Ppomppu local backup (branch only)
+on:
+  push:
+    branches: [backup/ppomppu-local]
+    paths:
+      - '.github/workflows/ppomppu_local_backup.yml'
+      - 'scripts/merge_local_ppomppu.py'
+      - 'backup-input/ppomppu/*.json'
+permissions:
+  contents: read
+concurrency:
+  group: ppomppu-local-backup
+  cancel-in-progress: false
+jobs:
+  isolated-backup:
+    if: github.ref == 'refs/heads/backup/ppomppu-local'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Test snapshot validation and find the new intake file
+        id: intake
+        env:
+          BEFORE: ${{ github.event.before }}
+        run: |
+          python -m py_compile scripts/merge_local_ppomppu.py
+          python - <<'PY'
+          from scripts.merge_local_ppomppu import validate
+          import copy, json, os, re, subprocess
+          from pathlib import Path
+          target = '2026-12-15'
+          doc = {'date': target, 'pages': [
+              {'page': 1, 'rows': 2, 'newest': '2026-12-16', 'oldest': target},
+              {'page': 2, 'rows': 1, 'newest': '2026-12-14', 'oldest': '2026-12-14'}],
+              'posts': [{'date': target, 'title': 'test fixture', 'views': 5, 'comments': 0,
+                         'link': 'https://www.ppomppu.co.kr/zboard/view.php?id=phone&no=123',
+                         'content': 'fixture', 'top_comments': []}]}
+          assert validate(doc)[0] == target
+          bad = copy.deepcopy(doc)
+          bad['pages'].pop()
+          try:
+              validate(bad)
+          except ValueError:
+              pass
+          else:
+              raise RuntimeError('Incomplete listing was accepted')
+          sha = os.environ['BEFORE']
+          assert re.fullmatch(r'[a-f0-9]{40}', sha) and sha != '0' * 40
+          changed = subprocess.check_output(['git','diff','--name-only','--diff-filter=AM',sha,'HEAD','--','backup-input/ppomppu/'], text=True).splitlines()
+          if len(changed) > 1:
+              raise SystemExit('Submit exactly one date per push')
+          if changed:
+              path = Path(changed[0])
+              if not re.fullmatch(r'backup-input/ppomppu/[0-9]{4}-[0-9]{2}-[0-9]{2}\.json',str(path)) or path.is_symlink():
+                  raise SystemExit('Invalid input path')
+              date, _, _ = validate(json.loads(path.read_text(encoding='utf-8')))
+              if path.stem != date:
+                  raise SystemExit('Input filename and date do not match')
+              with open(os.environ['GITHUB_OUTPUT'],'a',encoding='utf-8') as out:
+                  print(f'path={path}', file=out)
+                  print(f'date={date}', file=out)
+          PY
+      - name: Merge the snapshot with DC and rebuild the workbook
+        if: steps.intake.outputs.path != ''
+        env:
+          SNAPSHOT: ${{ steps.intake.outputs.path }}
+          PYTHONPATH: ${{ github.workspace }}
+        run: |
+          pip install pandas beautifulsoup4 requests pytz selenium webdriver-manager openpyxl
+          python scripts/merge_local_ppomppu.py --merge "$SNAPSHOT"
+          python scripts/convert_to_xlsx.py data/dashboard_history.json data/dashboard_history.xlsx
+      - uses: actions/upload-artifact@v4
+        if: steps.intake.outputs.path != ''
+        with:
+          name: local-ppomppu-backup-${{ steps.intake.outputs.date }}
+          path: |
+            data/monitoring/data_${{ steps.intake.outputs.date }}.json
+            data/dashboard_history.json
+            data/dashboard_history.xlsx
+          if-no-files-found: error
