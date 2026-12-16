@@ -1,42 +1,46 @@
-"""Read-only connectivity test for Ppomppu's public phone-forum RSS."""
-from datetime import timedelta, timezone
-from email.utils import parsedate_to_datetime
+"""Read-only check of Ppomppu's officially documented recent-posts index."""
+from html.parser import HTMLParser
 from urllib.error import HTTPError, URLError
-from urllib.request import Request, urlopen
-from xml.etree import ElementTree
+from urllib.parse import parse_qs, urlparse
+from urllib.request import urlopen
 
-URL = "https://www.ppomppu.co.kr/rss.php?id=phone"
-KST = timezone(timedelta(hours=9))
+URL = "https://www.ppomppu.co.kr/all_bbs.php"
+
+class Index(HTMLParser):
+    def __init__(self):
+        super().__init__()
+        self.phone = set()
+        self.posts = set()
+        self.pages = set()
+
+    def handle_starttag(self, tag, attrs):
+        if tag != "a":
+            return
+        u = urlparse(dict(attrs).get("href", ""))
+        q = parse_qs(u.query)
+        if u.path.endswith("/view.php") and "id" in q and "no" in q:
+            key = (q["id"][0], q["no"][0])
+            self.posts.add(key)
+            if key[0] == "phone":
+                self.phone.add(key[1])
+        if u.path.endswith("all_bbs.php") and "page" in q:
+            self.pages.add(q["page"][0])
 
 try:
-    with urlopen(Request(URL, headers={"Accept": "application/rss+xml, application/xml"}), timeout=15) as res:
-        body = res.read(512 * 1024 + 1)
-        print(f"RSS HTTP {res.status}; bytes={len(body)}; type={res.headers.get_content_type()}; final={res.geturl()}", flush=True)
+    with urlopen(URL, timeout=14) as res:
+        data = res.read(2_000_001)
+        charset = res.headers.get_content_charset() or "utf-8"
+        print(f"RECENT index status={res.status} bytes={len(data)} charset={charset}", flush=True)
 except HTTPError as exc:
-    raise SystemExit(f"RSS HTTP {exc.code}") from None
+    raise SystemExit(f"RECENT index HTTP {exc.code}") from None
 except (URLError, TimeoutError) as exc:
-    raise SystemExit(f"RSS request failed: {exc}") from None
+    raise SystemExit(f"RECENT index failed: {exc}") from None
 
-if len(body) > 512 * 1024:
-    raise SystemExit("Unexpected RSS response size")
+if not data or len(data) > 2_000_000:
+    raise SystemExit("RECENT index empty or exceeds diagnostic limit")
 
-try:
-    root = ElementTree.fromstring(body)
-except ElementTree.ParseError:
-    raise SystemExit("Response was not valid XML") from None
-
-channel = root.find("channel")
-if root.tag != "rss" or channel is None or "id=phone" not in channel.findtext("link", ""):
-    raise SystemExit("Response was not the phone-forum RSS feed")
-
-items = channel.findall("item")
-if not items:
-    raise SystemExit("No RSS items received")
-
-dates = []
-for item in items:
-    if not all((item.findtext(field) or "").strip() for field in ("title", "link", "pubDate")):
-        raise SystemExit("RSS item missing title, link, or date")
-    dates.append(parsedate_to_datetime(item.findtext("pubDate")).astimezone(KST))
-
-print(f"RSS items={len(items)}; oldest KST={min(dates).isoformat()}; newest KST={max(dates).isoformat()}", flush=True)
+p = Index()
+p.feed(data.decode(charset, errors="replace"))
+print(f"RECENT index posts={len(p.posts)} phone_posts={len(p.phone)} page_links={sorted(p.pages)}", flush=True)
+if not p.posts:
+    raise SystemExit("No forum post links parsed")
